@@ -1,0 +1,275 @@
+
+import os
+from app.core.security import create_access_token
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+from app.core.security import hash_password
+from app.models import Department, Role, User
+from app.database import Base, get_db
+from app.main import app
+
+
+# Never allow tests to use the development database.
+TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
+
+if not TEST_DATABASE_URL:
+    raise RuntimeError(
+        "TEST_DATABASE_URL is required to run automated tests."
+    )
+
+if "nexusos_test" not in TEST_DATABASE_URL:
+    raise RuntimeError(
+        "Tests must run against the nexusos_test database."
+    )
+
+
+test_engine = create_engine(
+    TEST_DATABASE_URL,
+    pool_pre_ping=True,
+)
+
+TestingSessionLocal = sessionmaker(
+    autocommit=False,
+    autoflush=False,
+    bind=test_engine,
+    join_transaction_mode="create_savepoint",
+)
+
+
+@pytest.fixture
+def db_session():
+    connection = test_engine.connect()
+    transaction = connection.begin()
+
+    session = TestingSessionLocal(bind=connection)
+
+    try:
+        yield session
+    finally:
+        session.close()
+        transaction.rollback()
+        connection.close()
+
+
+@pytest.fixture
+def client(db_session):
+    def override_get_db():
+        yield db_session
+
+    app.dependency_overrides[get_db] = override_get_db
+
+    try:
+        with TestClient(app) as test_client:
+            yield test_client
+    finally:
+        app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def test_db_name():
+    return test_engine.url.database
+
+@pytest.fixture
+def department(db_session):
+    department = Department(
+        name="IT Department",
+        description="Information Technology",
+    )
+    db_session.add(department)
+    db_session.flush()
+    return department
+
+
+@pytest.fixture
+def other_department(db_session):
+    department = Department(
+        name="HR Department",
+        description="Human Resources",
+    )
+    db_session.add(department)
+    db_session.flush()
+    return department
+
+@pytest.fixture
+def test_user(db_session, department):
+    role = Role(
+        name="Employee",
+        description="Standard employee role",
+    )
+
+    db_session.add(role)
+    db_session.flush()
+
+    user = User(
+        full_name="Test Employee",
+        email="employee@example.com",
+        hashed_password=hash_password("Test-Password-2026"),
+        is_active=True,
+        role_id=role.id,
+        department_id=department.id,
+    )
+
+    db_session.add(user)
+    db_session.flush()
+
+    return user
+
+@pytest.fixture
+def other_department_employee(db_session, other_department):
+    role = db_session.query(Role).filter(Role.name == "Employee").first()
+
+    if role is None:
+        role = Role(
+            name="Employee",
+            description="Standard employee role",
+        )
+        db_session.add(role)
+        db_session.flush()
+
+    user = User(
+        full_name="HR Employee",
+        email="hr.employee@example.com",
+        hashed_password=hash_password("HR-Test-Password-2026"),
+        is_active=True,
+        role_id=role.id,
+        department_id=other_department.id,
+    )
+
+    db_session.add(user)
+    db_session.flush()
+    return user
+@pytest.fixture
+def admin_user(db_session):
+    role = Role(
+        name="Admin",
+        description="System administrator",
+    )
+    db_session.add(role)
+    db_session.flush()
+
+    user = User(
+        full_name="Test Admin",
+        email="admin@example.com",
+        hashed_password=hash_password("Admin-Test-Password-2026"),
+        is_active=True,
+        role_id=role.id,
+    )
+
+    db_session.add(user)
+    db_session.flush()
+
+    return user
+
+
+@pytest.fixture
+def manager_user(db_session):
+    role = Role(
+        name="Manager",
+        description="Project manager",
+    )
+    db_session.add(role)
+    db_session.flush()
+
+    user = User(
+        full_name="Test Manager",
+        email="manager@example.com",
+        hashed_password=hash_password("Manager-Test-Password-2026"),
+        is_active=True,
+        role_id=role.id,
+    )
+
+    db_session.add(user)
+    db_session.flush()
+
+    return user
+
+@pytest.fixture
+def it_manager(db_session, department):
+    role = db_session.query(Role).filter(
+        Role.name == "Manager"
+    ).first()
+
+    if role is None:
+        role = Role(
+            name="Manager",
+            description="Project manager",
+        )
+        db_session.add(role)
+        db_session.flush()
+
+    user = User(
+        full_name="IT Manager",
+        email="it.manager@example.com",
+        hashed_password=hash_password("IT-Manager-Password-2026"),
+        is_active=True,
+        role_id=role.id,
+        department_id=department.id,
+    )
+
+    db_session.add(user)
+    db_session.flush()
+
+    return user
+
+@pytest.fixture
+def hr_manager(db_session, other_department):
+    role = db_session.query(Role).filter(
+        Role.name == "Manager"
+    ).first()
+
+    if role is None:
+        role = Role(
+            name="Manager",
+            description="Project manager",
+        )
+        db_session.add(role)
+        db_session.flush()
+
+    user = User(
+        full_name="HR Manager",
+        email="hr.manager@example.com",
+        hashed_password=hash_password("HR-Manager-Password-2026"),
+        is_active=True,
+        role_id=role.id,
+        department_id=other_department.id,
+    )
+
+    db_session.add(user)
+    db_session.flush()
+
+    return user
+
+
+@pytest.fixture
+def admin_client(client, admin_user):
+    token = create_access_token(subject=str(admin_user.id))
+
+    with TestClient(app) as authenticated_client:
+        authenticated_client.headers.update({
+            "Authorization": f"Bearer {token}"
+        })
+        yield authenticated_client
+
+
+@pytest.fixture
+def manager_client(client, manager_user):
+    token = create_access_token(subject=str(manager_user.id))
+
+    with TestClient(app) as authenticated_client:
+        authenticated_client.headers.update({
+            "Authorization": f"Bearer {token}"
+        })
+        yield authenticated_client
+
+
+@pytest.fixture
+def employee_client(client, test_user):
+    token = create_access_token(subject=str(test_user.id))
+
+    with TestClient(app) as authenticated_client:
+        authenticated_client.headers.update({
+            "Authorization": f"Bearer {token}"
+        })
+        yield authenticated_client

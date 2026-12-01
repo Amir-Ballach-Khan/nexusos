@@ -1,0 +1,27 @@
+
+# ==========================================
+# NexusOS - Backend Dependencies
+# ==========================================
+
+# Web framework and application server
+fastapi==0.165.0
+uvicorn==0.54.0
+
+# Database and migrations
+SQLAlchemy==2.1.9
+alembic==1.20.1
+psycopg[binary]==3.3.9
+
+# Configuration and validation
+pydantic==2.14.4
+pydantic-settings==2.16.3
+python-dotenv==1.2.4
+email-validator==2.4.0
+
+# Authentication and password security
+PyJWT==2.15.1
+pwdlib[argon2]==0.4.2
+
+# Testing
+pytest==9.2.0
+httpx==0.28.1
