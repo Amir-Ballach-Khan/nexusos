@@ -56,3 +56,9 @@ Thumbs.db
 *.tmp
 *.swp
 *~
+
+# Local files excluded from version control
+/frontend.zip
+/backend/openapi.json
+/backend/reset_manager_password.py
+/docs/private_passwords.txt

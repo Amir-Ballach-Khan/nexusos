@@ -1,12 +1,13 @@
 
 from datetime import datetime
-
+import sqlalchemy as sa
 from sqlalchemy import (
     ForeignKey,
     String,
     Integer,
     DateTime,
     CheckConstraint,
+    Index,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -26,16 +27,31 @@ class TaskAssignee(Base):
             "progress >= 0 AND progress <= 100",
             name="ck_task_assignees_progress",
         ),
+        Index(
+            "uq_task_assignees_active_task_user",
+            "task_id",
+            "user_id",
+            unique=True,
+            postgresql_where=sa.text("status != 'removed'"),
+        ),
+    )
+
+    id: Mapped[int] = mapped_column(
+        Integer,
+        primary_key=True,
+        autoincrement=True,
     )
 
     task_id: Mapped[int] = mapped_column(
         ForeignKey("tasks.id", ondelete="CASCADE"),
-        primary_key=True,
+        nullable=False,
+        index=True,
     )
 
     user_id: Mapped[int] = mapped_column(
         ForeignKey("users.id"),
-        primary_key=True,
+        nullable=False,
+        index=True,
     )
 
     status: Mapped[str] = mapped_column(
@@ -56,6 +72,11 @@ class TaskAssignee(Base):
         DateTime(timezone=True),
         server_default=func.now(),
         nullable=False,
+    )
+
+    ended_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True),
+        nullable=True,
     )
 
     task = relationship("Task", back_populates="assignees")

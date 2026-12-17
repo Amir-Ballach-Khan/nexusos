@@ -120,3 +120,12 @@ class MyDepartmentWorkAssignmentResponse(BaseModel):
     updated_at: datetime
 
     model_config = ConfigDict(from_attributes=True)
+
+class DepartmentWorkRequestListItemResponse(
+    DepartmentWorkRequestResponse
+):
+    task_title: str
+    project_name: str
+    requester_name: str
+    target_department_name: str
+    source_department_name: str | None = None

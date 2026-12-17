@@ -1,7 +1,7 @@
 from app.models.role import Role
 from app.models.department import Department
 from app.models.user import User
-
+from app.models.task_dependency import TaskDependency
 from app.models.project import Project
 from app.models.task import Task
 from app.models.task_assignee import TaskAssignee
@@ -16,3 +16,5 @@ from app.models.department_work_request_assignee import DepartmentWorkRequestAss
 from app.models.department_work_request_clarification import (
     DepartmentWorkRequestClarification,
 )
+from app.models.task_history import TaskHistory
+from app.models.task_deadline_reminder import TaskDeadlineReminder

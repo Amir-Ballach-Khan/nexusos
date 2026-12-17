@@ -1,15 +1,20 @@
 
 import os
-from app.core.security import create_access_token
+
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
-from app.core.security import hash_password
-from app.models import Department, Role, User
-from app.database import Base, get_db
-from app.main import app
 
+from app.core.security import create_access_token, hash_password
+from app.database import get_db
+from app.main import app
+from app.models import Department, Role, User
+
+
+# ============================================================
+# TEST DATABASE CONFIGURATION
+# ============================================================
 
 # Never allow tests to use the development database.
 TEST_DATABASE_URL = os.getenv("TEST_DATABASE_URL")
@@ -38,6 +43,40 @@ TestingSessionLocal = sessionmaker(
 )
 
 
+# ============================================================
+# SHARED HELPERS
+# ============================================================
+
+def get_or_create_role(
+    db_session,
+    role_name: str,
+    description: str | None = None,
+) -> Role:
+    """
+    Reuse an existing role or create it if it does not exist.
+    Prevents duplicate role-name constraint violations.
+    """
+    role = (
+        db_session.query(Role)
+        .filter(Role.name == role_name)
+        .first()
+    )
+
+    if role is None:
+        role = Role(
+            name=role_name,
+            description=description,
+        )
+        db_session.add(role)
+        db_session.flush()
+
+    return role
+
+
+# ============================================================
+# DATABASE SESSION FIXTURE
+# ============================================================
+
 @pytest.fixture
 def db_session():
     connection = test_engine.connect()
@@ -52,6 +91,10 @@ def db_session():
         transaction.rollback()
         connection.close()
 
+
+# ============================================================
+# CLIENT FIXTURES
+# ============================================================
 
 @pytest.fixture
 def client(db_session):
@@ -71,14 +114,21 @@ def client(db_session):
 def test_db_name():
     return test_engine.url.database
 
+
+# ============================================================
+# DEPARTMENT FIXTURES
+# ============================================================
+
 @pytest.fixture
 def department(db_session):
     department = Department(
         name="IT Department",
         description="Information Technology",
     )
+
     db_session.add(department)
     db_session.flush()
+
     return department
 
 
@@ -88,19 +138,24 @@ def other_department(db_session):
         name="HR Department",
         description="Human Resources",
     )
+
     db_session.add(department)
     db_session.flush()
+
     return department
+
+
+# ============================================================
+# EMPLOYEE FIXTURES
+# ============================================================
 
 @pytest.fixture
 def test_user(db_session, department):
-    role = Role(
-        name="Employee",
-        description="Standard employee role",
+    role = get_or_create_role(
+        db_session,
+        "Employee",
+        "Standard employee role",
     )
-
-    db_session.add(role)
-    db_session.flush()
 
     user = User(
         full_name="Test Employee",
@@ -116,17 +171,14 @@ def test_user(db_session, department):
 
     return user
 
+
 @pytest.fixture
 def other_department_employee(db_session, other_department):
-    role = db_session.query(Role).filter(Role.name == "Employee").first()
-
-    if role is None:
-        role = Role(
-            name="Employee",
-            description="Standard employee role",
-        )
-        db_session.add(role)
-        db_session.flush()
+    role = get_or_create_role(
+        db_session,
+        "Employee",
+        "Standard employee role",
+    )
 
     user = User(
         full_name="HR Employee",
@@ -139,15 +191,21 @@ def other_department_employee(db_session, other_department):
 
     db_session.add(user)
     db_session.flush()
+
     return user
+
+
+# ============================================================
+# ADMIN FIXTURE
+# ============================================================
+
 @pytest.fixture
 def admin_user(db_session):
-    role = Role(
-        name="Admin",
-        description="System administrator",
+    role = get_or_create_role(
+        db_session,
+        "Admin",
+        "System administrator",
     )
-    db_session.add(role)
-    db_session.flush()
 
     user = User(
         full_name="Test Admin",
@@ -163,14 +221,17 @@ def admin_user(db_session):
     return user
 
 
+# ============================================================
+# MANAGER FIXTURES
+# ============================================================
+
 @pytest.fixture
 def manager_user(db_session):
-    role = Role(
-        name="Manager",
-        description="Project manager",
+    role = get_or_create_role(
+        db_session,
+        "Manager",
+        "Project manager",
     )
-    db_session.add(role)
-    db_session.flush()
 
     user = User(
         full_name="Test Manager",
@@ -185,19 +246,14 @@ def manager_user(db_session):
 
     return user
 
+
 @pytest.fixture
 def it_manager(db_session, department):
-    role = db_session.query(Role).filter(
-        Role.name == "Manager"
-    ).first()
-
-    if role is None:
-        role = Role(
-            name="Manager",
-            description="Project manager",
-        )
-        db_session.add(role)
-        db_session.flush()
+    role = get_or_create_role(
+        db_session,
+        "Manager",
+        "Project manager",
+    )
 
     user = User(
         full_name="IT Manager",
@@ -213,19 +269,14 @@ def it_manager(db_session, department):
 
     return user
 
+
 @pytest.fixture
 def hr_manager(db_session, other_department):
-    role = db_session.query(Role).filter(
-        Role.name == "Manager"
-    ).first()
-
-    if role is None:
-        role = Role(
-            name="Manager",
-            description="Project manager",
-        )
-        db_session.add(role)
-        db_session.flush()
+    role = get_or_create_role(
+        db_session,
+        "Manager",
+        "Project manager",
+    )
 
     user = User(
         full_name="HR Manager",
@@ -242,34 +293,47 @@ def hr_manager(db_session, other_department):
     return user
 
 
+# ============================================================
+# AUTHENTICATED CLIENT FIXTURES
+# ============================================================
+
 @pytest.fixture
 def admin_client(client, admin_user):
-    token = create_access_token(subject=str(admin_user.id))
+    token = create_access_token(
+        subject=str(admin_user.id)
+    )
 
     with TestClient(app) as authenticated_client:
         authenticated_client.headers.update({
             "Authorization": f"Bearer {token}"
         })
+
         yield authenticated_client
 
 
 @pytest.fixture
 def manager_client(client, manager_user):
-    token = create_access_token(subject=str(manager_user.id))
+    token = create_access_token(
+        subject=str(manager_user.id)
+    )
 
     with TestClient(app) as authenticated_client:
         authenticated_client.headers.update({
             "Authorization": f"Bearer {token}"
         })
+
         yield authenticated_client
 
 
 @pytest.fixture
 def employee_client(client, test_user):
-    token = create_access_token(subject=str(test_user.id))
+    token = create_access_token(
+        subject=str(test_user.id)
+    )
 
     with TestClient(app) as authenticated_client:
         authenticated_client.headers.update({
             "Authorization": f"Bearer {token}"
         })
+
         yield authenticated_client

@@ -45,7 +45,7 @@ class Task(Base):
         String(30),
         default="todo",
         server_default="todo",
-    nullable=False,
+        nullable=False,
     )
 
     priority: Mapped[str] = mapped_column(
@@ -94,13 +94,34 @@ class Task(Base):
     )
 
     assignees = relationship(
-    "TaskAssignee",
-    back_populates="task",
-    passive_deletes="all",
-)
+        "TaskAssignee",
+        back_populates="task",
+        passive_deletes="all",
+    )
 
     submissions = relationship(
-    "TaskSubmission",
-    back_populates="task",
-    passive_deletes="all",
-)
+        "TaskSubmission",
+        back_populates="task",
+        passive_deletes="all",
+    )
+
+    history = relationship(
+        "TaskHistory",
+        back_populates="task",
+        passive_deletes="all",
+        order_by="TaskHistory.created_at",
+    )
+
+    dependencies = relationship(
+        "TaskDependency",
+        foreign_keys="TaskDependency.task_id",
+        back_populates="task",
+        passive_deletes=True,
+    )
+
+    dependents = relationship(
+        "TaskDependency",
+        foreign_keys="TaskDependency.depends_on_task_id",
+        back_populates="depends_on_task",
+        passive_deletes=True,
+    )
