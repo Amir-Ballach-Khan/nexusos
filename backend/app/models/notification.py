@@ -35,6 +35,11 @@ class Notification(Base):
     title: Mapped[str] = mapped_column(String(150), nullable=False)
     message: Mapped[str] = mapped_column(Text, nullable=False)
 
+    action_url: Mapped[str | None] = mapped_column(
+        String(500),
+        nullable=True,
+    )
+
     type: Mapped[str] = mapped_column(
         String(20),
         default="info",
