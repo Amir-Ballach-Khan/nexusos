@@ -73,6 +73,18 @@ interface Assignment {
   assigned_at: string;
 }
 
+interface TaskAssignee {
+  id: number;
+  task_id: number;
+  user_id: number;
+  employee_name: string;
+  employee_email: string;
+  status: "assigned" | "in_progress" | "completed" | "removed";
+  progress: number;
+  assigned_at: string;
+  ended_at: string | null;
+}
+
 interface EligibleEmployee {
   id: number;
   full_name: string;
@@ -129,6 +141,15 @@ interface TaskBlockerResponse {
   is_blocked: boolean;
   blocker_count: number;
   blockers: TaskDependencyItem[];
+}
+interface TaskHistory {
+  id: number;
+  task_id: number;
+  actor_id: number | null;
+  action: string;
+  before_data: Record<string, unknown> | null;
+  after_data: Record<string, unknown> | null;
+  created_at: string | null;
 }
 
 type Filter = "all" | "overdue" | TaskStatus;
@@ -268,6 +289,10 @@ export function TasksWorkspace() {
   const [dueDateError, setDueDateError] = useState("");
   const [assignment, setAssignment] = useState<Assignment | null>(null);
   const [assignmentLoading, setAssignmentLoading] = useState(false);
+  const [taskAssignees, setTaskAssignees] = useState<TaskAssignee[]>([]);
+  const [taskAssigneesLoading, setTaskAssigneesLoading] = useState(false);
+  const [taskAssigneesError, setTaskAssigneesError] = useState("");
+  const [removingAssigneeId, setRemovingAssigneeId] = useState<number | null>(null);
   const [eligibleEmployees, setEligibleEmployees] = useState<EligibleEmployee[]>([]);
   const [eligibleEmployeesLoading, setEligibleEmployeesLoading] = useState(false);
   const [eligibleEmployeesError, setEligibleEmployeesError] = useState("");
@@ -295,6 +320,10 @@ export function TasksWorkspace() {
   const [submissions, setSubmissions] = useState<TaskSubmission[]>([]);
   const [submissionsLoading, setSubmissionsLoading] = useState(false);
   const [submissionsError, setSubmissionsError] = useState("");
+
+  const [taskHistory, setTaskHistory] = useState<TaskHistory[]>([]);
+  const [taskHistoryLoading, setTaskHistoryLoading] = useState(false);
+  const [taskHistoryError, setTaskHistoryError] = useState("");
 
   const [reviewQueue, setReviewQueue] = useState<TaskSubmission[]>([]);
   const [reviewQueueLoading, setReviewQueueLoading] = useState(false);
@@ -384,12 +413,18 @@ export function TasksWorkspace() {
     setActionError("");
     setActionSuccess("");
     setAssignment(null);
+    setTaskAssignees([]);
+    setTaskAssigneesError("");
+    setTaskAssigneesLoading(false);
     setEligibleEmployees([]);
     setEligibleEmployeesError("");
     setSelectedEmployeeIds([]);
     setSubmissions([]);
     setSubmissionsError("");
     setSubmissionNotes("");
+    setTaskHistory([]);
+    setTaskHistoryError("");
+    setTaskHistoryLoading(false);
     setTaskDependencies([]);
     setTaskBlockers(null);
     setDependencyCandidates([]);
@@ -408,9 +443,12 @@ export function TasksWorkspace() {
     if (canAssignEmployees) {
       setEligibleEmployeesLoading(true);
     }
+    if (canAssignEmployees) {
+      setTaskAssigneesLoading(true);
+    }
 
     setSubmissionsLoading(true);
-
+    setTaskHistoryLoading(true);
     const requests: Promise<void>[] = [];
 
     requests.push(
@@ -461,6 +499,23 @@ export function TasksWorkspace() {
       );
     }
 
+    if (canAssignEmployees) {
+  requests.push(
+    apiRequest<TaskAssignee[]>(`/api/tasks/${task.id}/assignments`)
+      .then(setTaskAssignees)
+      .catch((err) => {
+        setTaskAssigneesError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load assigned employees."
+        );
+      })
+      .finally(() => setTaskAssigneesLoading(false))
+  );
+}
+
+
+
     if (isEmployee) {
       requests.push(
         apiRequest<Assignment>(
@@ -495,6 +550,21 @@ export function TasksWorkspace() {
         })
         .finally(() => setSubmissionsLoading(false))
     );
+
+    requests.push(
+  apiRequest<TaskHistory[]>(
+    `/api/tasks/${task.id}/history`
+  )
+    .then(setTaskHistory)
+    .catch((err) => {
+      setTaskHistoryError(
+        err instanceof Error
+          ? err.message
+          : "Unable to load task activity history."
+      );
+    })
+    .finally(() => setTaskHistoryLoading(false))
+);
 
     await Promise.all(requests);
   }, []);
@@ -779,9 +849,16 @@ async function handleSubmitWork() {
         : selectedEmployeeIds.length;
 
       setSelectedEmployeeIds([]);
-      setActionSuccess(
-        `${assignedCount} employee${assignedCount === 1 ? "" : "s"} assigned successfully.`
-      );
+
+const updatedAssignments = await apiRequest<TaskAssignee[]>(
+  `/api/tasks/${selectedTask.id}/assignments`
+);
+
+setTaskAssignees(updatedAssignments);
+
+setActionSuccess(
+  `${assignedCount} employee${assignedCount === 1 ? "" : "s"} assigned successfully.`
+);
     } catch (err) {
       setActionError(
         err instanceof Error ? err.message : "Unable to assign employees."
@@ -790,6 +867,36 @@ async function handleSubmitWork() {
       setAssigningEmployees(false);
     }
   }
+
+
+async function handleRemoveAssignee(assignmentId: number) {
+  if (!selectedTask) return;
+
+  setRemovingAssigneeId(assignmentId);
+  setActionError("");
+  setActionSuccess("");
+
+  try {
+    await apiRequest<TaskAssignee>(
+      `/api/tasks/${selectedTask.id}/assignments/${assignmentId}`,
+      { method: "DELETE" }
+    );
+
+    setTaskAssignees((current) =>
+      current.filter((assignee) => assignee.id !== assignmentId)
+    );
+
+    setActionSuccess("Employee removed from the task successfully.");
+  } catch (err) {
+    setActionError(
+      err instanceof Error
+        ? err.message
+        : "Unable to remove this employee."
+    );
+  } finally {
+    setRemovingAssigneeId(null);
+  }
+}
 
   async function openReviewSubmission(submissionId: number) {
     const queueItem = reviewQueue.find((item) => item.id === submissionId);
@@ -1618,6 +1725,76 @@ async function handleSubmitWork() {
                     Select active employees from the task project&apos;s department.
                   </p>
 
+<div className="mt-4 border-t border-slate-100 pt-4">
+  <div className="mb-3 flex items-center justify-between">
+    <h5 className="text-xs font-semibold uppercase tracking-wide text-slate-600">
+      Currently assigned employees
+    </h5>
+    <span className="rounded-full bg-blue-50 px-2 py-1 text-xs font-semibold text-blue-700">
+      {taskAssignees.length}
+    </span>
+  </div>
+
+  {taskAssigneesLoading ? (
+    <div className="flex items-center gap-2 py-4 text-sm text-slate-500">
+      <LoaderCircle className="h-4 w-4 animate-spin" />
+      Loading assignments...
+    </div>
+  ) : taskAssigneesError ? (
+    <div className="rounded-lg bg-red-50 p-3 text-xs text-red-700">
+      {taskAssigneesError}
+    </div>
+  ) : taskAssignees.length === 0 ? (
+    <p className="rounded-lg bg-slate-50 p-3 text-xs text-slate-500">
+      No employees are currently assigned to this task.
+    </p>
+  ) : (
+    <div className="space-y-2">
+      {taskAssignees.map((assignee) => (
+        <div
+          key={assignee.id}
+          className="flex items-center justify-between gap-3 rounded-lg border border-slate-200 p-3"
+        >
+          <div className="min-w-0 flex-1">
+            <p className="truncate text-sm font-medium text-slate-800">
+              {assignee.employee_name}
+            </p>
+            <p className="truncate text-xs text-slate-500">
+              {assignee.employee_email}
+            </p>
+            <div className="mt-2 flex flex-wrap items-center gap-2">
+              <span className="rounded-full bg-slate-100 px-2 py-1 text-[10px] font-semibold text-slate-600">
+                {assignee.status.replace("_", " ")}
+              </span>
+              <span className="text-[10px] text-slate-500">
+                Progress: {assignee.progress}%
+              </span>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => void handleRemoveAssignee(assignee.id)}
+            disabled={
+              removingAssigneeId !== null ||
+              selectedTask.status === "in_review" ||
+              selectedTask.status === "completed"
+            }
+            className="shrink-0 rounded-lg border border-red-200 px-3 py-2 text-xs font-semibold text-red-600 transition hover:bg-red-50 disabled:cursor-not-allowed disabled:opacity-40"
+          >
+            {removingAssigneeId === assignee.id ? (
+              <LoaderCircle className="h-4 w-4 animate-spin" />
+            ) : (
+              "Remove"
+            )}
+          </button>
+        </div>
+      ))}
+    </div>
+  )}
+</div>
+
+
                   {eligibleEmployeesLoading ? (
                     <div className="flex items-center gap-2 py-6 text-sm text-slate-500">
                       <LoaderCircle className="h-4 w-4 animate-spin" />
@@ -1635,7 +1812,14 @@ async function handleSubmitWork() {
                   ) : (
                     <>
                       <div className="mt-4 max-h-56 space-y-2 overflow-y-auto">
-                        {eligibleEmployees.map((employee) => {
+                        {eligibleEmployees
+                          .filter(
+                           (employee) =>
+                            !taskAssignees.some(
+                             (assignee) => assignee.user_id === employee.id
+                            )
+                          )
+                          .map((employee) => {
                           const checked = selectedEmployeeIds.includes(employee.id);
 
                           return (
@@ -2054,6 +2238,135 @@ async function handleSubmitWork() {
                         </div>
                       </div>
                     ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Task activity timeline */}
+              <div className="rounded-xl border border-slate-200 p-4">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <History className="h-4 w-4 text-blue-600" />
+                      <h4 className="text-sm font-semibold text-slate-900">
+                        Activity timeline
+                      </h4>
+                    </div>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Recorded changes and actions on this task.
+                    </p>
+                  </div>
+
+                  {!taskHistoryLoading && (
+                    <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs font-semibold text-slate-600">
+                      {taskHistory.length}
+                    </span>
+                  )}
+                </div>
+
+                {taskHistoryLoading ? (
+                  <div className="flex items-center justify-center gap-2 py-8 text-sm text-slate-500">
+                    <LoaderCircle className="h-4 w-4 animate-spin" />
+                    Loading activity...
+                  </div>
+                ) : taskHistoryError ? (
+                  <div className="mt-4 flex items-start gap-2 rounded-lg bg-red-50 p-3 text-sm text-red-700">
+                    <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <p>{taskHistoryError}</p>
+                  </div>
+                ) : taskHistory.length === 0 ? (
+                  <div className="mt-4 rounded-lg bg-slate-50 px-4 py-6 text-center">
+                    <History className="mx-auto h-6 w-6 text-slate-400" />
+                    <p className="mt-2 text-sm font-medium text-slate-700">
+                      No activity recorded yet
+                    </p>
+                    <p className="mt-1 text-xs text-slate-500">
+                      Task changes will appear here when recorded.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="mt-5 space-y-4">
+                    {taskHistory.map((entry, index) => {
+                      const before = entry.before_data ?? {};
+                      const after = entry.after_data ?? {};
+                      const fields = Array.from(
+                        new Set([...Object.keys(before), ...Object.keys(after)]),
+                      );
+                      const formatHistoryValue = (value: unknown) => {
+                        if (value === null || value === undefined || value === "") return "Not set";
+                        if (typeof value === "boolean") return value ? "Yes" : "No";
+                        if (typeof value === "object") return JSON.stringify(value);
+                        return String(value).replace(/_/g, " ");
+                      };
+
+                      return (
+                        <div key={entry.id} className="relative">
+                          {index !== taskHistory.length - 1 && (
+                            <div className="absolute bottom-0 left-[15px] top-9 w-px bg-slate-200" />
+                          )}
+
+                          <div className="relative flex items-start gap-3">
+                            <div className="relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-blue-100 bg-blue-50 text-blue-600">
+                              <History className="h-4 w-4" />
+                            </div>
+
+                            <div className="min-w-0 flex-1 pb-5">
+                              <div className="rounded-xl border border-slate-200 bg-white p-3 shadow-sm">
+                                <div className="flex flex-wrap items-start justify-between gap-2">
+                                  <p className="break-words text-sm font-semibold capitalize text-slate-900">
+                                    {entry.action.replace(/[._-]/g, " ")}
+                                  </p>
+                                  <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500">
+                                    #{entry.id}
+                                  </span>
+                                </div>
+
+                                <p className="mt-1 text-[11px] text-slate-400">
+                                  {entry.actor_id !== null ? `User #${entry.actor_id}` : "System"}
+                                  {" · "}
+                                  {entry.created_at ? formatDateTime(entry.created_at) : "Date unavailable"}
+                                </p>
+
+                                {fields.length > 0 && (
+                                  <div className="mt-3 divide-y divide-slate-100 rounded-lg border border-slate-100 bg-slate-50/70">
+                                    {fields.map((field) => {
+                                      const hasBefore = Object.prototype.hasOwnProperty.call(before, field);
+                                      const hasAfter = Object.prototype.hasOwnProperty.call(after, field);
+                                      const oldValue = before[field];
+                                      const newValue = after[field];
+                                      const changed = hasBefore && hasAfter && JSON.stringify(oldValue) !== JSON.stringify(newValue);
+
+                                      return (
+                                        <div key={field} className="grid gap-1 px-3 py-2 sm:grid-cols-[minmax(105px,0.8fr)_minmax(0,1.7fr)] sm:items-center">
+                                          <span className="text-xs font-medium capitalize text-slate-600">
+                                            {field.replace(/[_-]/g, " ")}
+                                          </span>
+                                          <div className="flex min-w-0 flex-wrap items-center gap-2 text-xs">
+                                            {hasBefore && (
+                                              <span className={`break-words ${changed ? "text-slate-500 line-through decoration-slate-300" : "text-slate-600"}`}>
+                                                {formatHistoryValue(oldValue)}
+                                              </span>
+                                            )}
+                                            {hasBefore && hasAfter && changed && (
+                                              <span className="text-slate-400">→</span>
+                                            )}
+                                            {hasAfter && (
+                                              <span className={`break-words rounded-md px-2 py-1 font-medium ${changed || !hasBefore ? "bg-emerald-50 text-emerald-700" : "text-slate-600"}`}>
+                                                {formatHistoryValue(newValue)}
+                                              </span>
+                                            )}
+                                          </div>
+                                        </div>
+                                      );
+                                    })}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
               </div>

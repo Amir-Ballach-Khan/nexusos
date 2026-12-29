@@ -15,6 +15,7 @@ import {
   GitBranch,
   HelpCircle,
   LayoutDashboard,
+  KeyRound,
   Settings2,
   ShieldCheck,
   Users,
@@ -23,7 +24,7 @@ import {
 
 import type { LucideIcon } from "lucide-react";
 import { cn } from "@/lib/utils";
-
+import type { AuthenticatedUser } from "@/app/(dashboard)/layout";
 // ---------------------------------------------
 // Navigation Types
 // ---------------------------------------------
@@ -116,15 +117,46 @@ const groups: NavigationGroup[] = [
 // ---------------------------------------------
 
 type AppSidebarProps = {
+  user: AuthenticatedUser;
   mobileOpen?: boolean;
   onClose?: () => void;
 };
 
 export function AppSidebar({
+  user,
   mobileOpen = false,
   onClose = () => {},
 }: AppSidebarProps) {
   const pathname = usePathname();
+
+  const visibleGroups: NavigationGroup[] =
+    user.role === "Admin"
+      ? [
+          ...groups,
+          {
+            label: "ADMINISTRATION",
+            items: [
+              {
+                label: "User management",
+                href: "/admin/users",
+                icon: ShieldCheck,
+              },
+              {
+                label: "Roles & Permissions",
+                href: "/admin/roles",
+                icon: KeyRound,
+              },
+            ],
+          },
+        ]
+      : groups;
+
+  const initials = user.full_name
+    .split(/\s+/)
+    .filter(Boolean)
+    .slice(0, 2)
+    .map((part) => part[0].toUpperCase())
+    .join("");
 
   return (
     <>
@@ -200,7 +232,7 @@ export function AppSidebar({
 
         {/* Navigation Groups */}
         <nav className="flex-1 space-y-7 px-3 py-7">
-          {groups.map((group) => (
+          {visibleGroups.map((group) => (
             <div key={group.label}>
               <p className="mb-2 px-3 text-[9px] font-bold tracking-[.19em] text-slate-600">
                 {group.label}
@@ -279,28 +311,28 @@ export function AppSidebar({
 
         {/* User Profile Footer */}
         <div className="border-t border-white/[.07] p-4">
-          <Link
-            href="/settings"
-            onClick={onClose}
-            className="flex items-center gap-3 rounded-xl p-2 transition hover:bg-white/[.06]"
-          >
-            <span className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#f0b58a] to-[#b36a50] text-[11px] font-bold text-white">
-              AK
-            </span>
+  <Link
+    href="/settings"
+    onClick={onClose}
+    className="flex items-center gap-3 rounded-xl p-2 transition hover:bg-white/[.06]"
+  >
+    <span className="flex size-9 items-center justify-center rounded-xl bg-gradient-to-br from-[#7185ff] to-[#4359e9] text-[11px] font-bold text-white">
+      {initials || "NU"}
+    </span>
 
-            <span className="min-w-0 flex-1">
-              <span className="block text-xs font-semibold text-slate-200">
-                Workspace Admin
-              </span>
+    <span className="min-w-0 flex-1">
+      <span className="block truncate text-xs font-semibold text-slate-200">
+        {user.full_name}
+      </span>
 
-              <span className="block text-[10px] text-slate-500">
-                Administrator
-              </span>
-            </span>
+      <span className="block truncate text-[10px] text-slate-500">
+        {user.role}
+      </span>
+    </span>
 
-            <Settings2 size={15} className="text-slate-500" />
-          </Link>
-        </div>
+    <Settings2 size={15} className="text-slate-500" />
+  </Link>
+</div>
       </aside>
     </>
   );

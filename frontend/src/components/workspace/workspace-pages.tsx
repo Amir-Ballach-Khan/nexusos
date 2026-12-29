@@ -1,10 +1,10 @@
 
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { toast } from "sonner";
-
+import { SupportRequestsWorkspace } from "@/components/support-requests/support-requests-workspace";
 import {
   Activity,
   ArrowRight,
@@ -21,7 +21,7 @@ import {
   Users,
   X,
 } from "lucide-react";
-
+import { useDashboardAnalyticsContext } from "@/features/dashboard/components/dashboard-analytics-provider";
 // =====================================================
 // Types
 // =====================================================
@@ -722,8 +722,9 @@ export function TasksWorkspace() {
 }
 
 export function SupportWorkspace() {
-  return <TableWorkspace kind="requests" />;
+    return <SupportRequestsWorkspace />;
 }
+
 
 export function ApprovalsWorkspace() {
   return <TableWorkspace kind="approvals" />;
@@ -733,40 +734,216 @@ export function ApprovalsWorkspace() {
 // Organization Workspace
 // =====================================================
 
-const people = [
-  ["AK", "Ahmed Khan", "Engineering", "Director of Engineering", "#6478dc"],
-  ["SA", "Sara Ahmed", "People & Culture", "HR Lead", "#b184db"],
-  ["UA", "Usman Ali", "Finance", "Finance Manager", "#56a8a4"],
-  ["FN", "Fatima Noor", "Operations", "Operations Lead", "#d98f64"],
-  ["BM", "Bilal Mahmood", "Engineering", "Platform Engineer", "#7897bf"],
-  ["MS", "Mariam Shah", "Product", "Product Manager", "#c58e9c"],
+
+type OrganizationPerson = {
+  id: number;
+  full_name: string;
+  role_name: string;
+  department_id: number | null;
+  department_name: string | null;
+};
+
+type OrganizationDepartment = {
+  id: number;
+  name: string;
+  description: string | null;
+  member_count: number;
+};
+
+type OrganizationDirectoryData = {
+  total_people: number;
+  total_departments: number;
+  people: OrganizationPerson[];
+  departments: OrganizationDepartment[];
+};
+
+const avatarColors = [
+  "#6478dc",
+  "#b184db",
+  "#56a8a4",
+  "#d98f64",
+  "#7897bf",
+  "#c58e9c",
+  "#789c6a",
 ];
 
+function getInitials(name: string) {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((part) => part.charAt(0).toUpperCase())
+    .join("");
+}
+
 export function OrganizationWorkspace() {
+  const [directory, setDirectory] =
+    useState<OrganizationDirectoryData | null>(null);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadDirectory() {
+      try {
+        setLoading(true);
+        setError(null);
+
+        const response = await fetch("/api/organization", {
+          method: "GET",
+          headers: {
+            Accept: "application/json",
+          },
+          cache: "no-store",
+          signal: controller.signal,
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            data?.detail || "Unable to load the organization directory."
+          );
+        }
+
+        setDirectory(data as OrganizationDirectoryData);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Something went wrong while loading the directory."
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadDirectory();
+
+    return () => controller.abort();
+  }, []);
+
+  const filteredPeople = useMemo(() => {
+    if (!directory) return [];
+
+    const query = search.trim().toLowerCase();
+
+    if (!query) return directory.people;
+
+    return directory.people.filter((person) => {
+      return [
+        person.full_name,
+        person.role_name,
+        person.department_name ?? "Unassigned",
+      ].some((value) => value.toLowerCase().includes(query));
+    });
+  }, [directory, search]);
+
+  const unassignedPeople = directory
+    ? directory.people.filter((person) => !person.department_id).length
+    : 0;
+
+  function exportDirectory() {
+    if (!directory || directory.people.length === 0) {
+      toast.info("There are no people to export.");
+      return;
+    }
+
+    const headers = [
+      "Employee ID",
+      "Full Name",
+      "Role",
+      "Department",
+    ];
+
+    const rows = directory.people.map((person) => [
+      person.id,
+      person.full_name,
+      person.role_name,
+      person.department_name ?? "Unassigned",
+    ]);
+
+    const escapeCsv = (value: string | number) =>
+      `"${String(value).replace(/"/g, '""')}"`;
+
+    const csv = [
+      headers.map(escapeCsv).join(","),
+      ...rows.map((row) => row.map(escapeCsv).join(",")),
+    ].join("\n");
+
+    const blob = new Blob(["\uFEFF", csv], {
+      type: "text/csv;charset=utf-8;",
+    });
+
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+
+    anchor.href = url;
+    anchor.download = "nexusos-organization-directory.csv";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+
+    URL.revokeObjectURL(url);
+
+    toast.success("Organization directory exported.");
+  }
+
   return (
     <>
       <Header
         eyebrow="PEOPLE & STRUCTURE"
         title="The people behind the work"
-        description="Explore teams, roles and the connections that turn individual expertise into organizational momentum."
-        action="Invite member"
+        description="Explore your live organizational directory, departments and team structure."
       />
 
+      {error && (
+        <div className="panel mb-5 flex flex-wrap items-center justify-between gap-3 border border-rose-200 bg-rose-50 p-4">
+          <div>
+            <p className="text-[11px] font-semibold text-rose-700">
+              Unable to load organization data
+            </p>
+            <p className="mt-1 text-[10px] text-rose-600">
+              {error}
+            </p>
+          </div>
+
+          <button
+            onClick={() => window.location.reload()}
+            className="rounded-lg border border-rose-200 bg-white px-3 py-2 text-[10px] font-semibold text-rose-700"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      {/* Live organization metrics */}
       <div className="grid gap-4 sm:grid-cols-3">
         <div className="panel p-5">
           <Users className="text-[#526dff]" size={18} />
 
-          <p className="number mt-4 text-3xl font-semibold">148</p>
+          <p className="number mt-4 text-3xl font-semibold">
+            {loading ? "—" : directory?.total_people ?? 0}
+          </p>
 
           <p className="mt-1 text-[10px] text-slate-400">
-            People in workspace
+            Active people
           </p>
         </div>
 
         <div className="panel p-5">
           <Layers3 className="text-violet-500" size={18} />
 
-          <p className="number mt-4 text-3xl font-semibold">08</p>
+          <p className="number mt-4 text-3xl font-semibold">
+            {loading ? "—" : directory?.total_departments ?? 0}
+          </p>
 
           <p className="mt-1 text-[10px] text-slate-400">
             Departments
@@ -776,75 +953,124 @@ export function OrganizationWorkspace() {
         <div className="panel p-5">
           <GitBranch className="text-emerald-600" size={18} />
 
-          <p className="number mt-4 text-3xl font-semibold">32</p>
+          <p className="number mt-4 text-3xl font-semibold">
+            {loading ? "—" : unassignedPeople}
+          </p>
 
           <p className="mt-1 text-[10px] text-slate-400">
-            Cross-team connections · demo
+            People without a department
           </p>
         </div>
       </div>
 
       <div className="mt-5 grid gap-5 lg:grid-cols-[1.5fr_1fr]">
-        {/* Department Directory */}
+        {/* Live People Directory */}
         <section className="panel p-5 sm:p-6">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <p className="eyebrow">DEPARTMENT DIRECTORY</p>
+              <p className="eyebrow">PEOPLE DIRECTORY</p>
+
               <h2 className="mt-1 text-base font-semibold">
                 Teams and people
               </h2>
             </div>
 
             <button
-              className="rounded-lg border border-slate-200 px-3 py-2 text-[10px] text-slate-500"
-              onClick={() =>
-                toast("Directory export", {
-                  description:
-                    "The directory export will be available after data integration.",
-                })
-              }
+              onClick={exportDirectory}
+              disabled={loading || !directory}
+              className="rounded-lg border border-slate-200 px-3 py-2 text-[10px] text-slate-500 transition hover:border-[#d9defa] hover:text-[#526dff] disabled:cursor-not-allowed disabled:opacity-50"
             >
               <Download size={12} className="mr-1 inline" />
-              Export
+              Export CSV
             </button>
           </div>
 
-          <div className="mt-5 grid gap-3 sm:grid-cols-2">
-            {people.map(([initials, name, team, role, color]) => (
-              <div
-                key={name}
-                className="flex items-center gap-3 rounded-xl border border-slate-100 p-3 transition hover:border-[#d9defa] hover:bg-[#fafbff]"
-              >
-                <span
-                  className="flex size-10 items-center justify-center rounded-full text-[10px] font-bold text-white"
-                  style={{ background: color }}
-                >
-                  {initials}
-                </span>
+          <div className="relative mt-5">
+            <Search
+              size={14}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+            />
 
-                <span className="min-w-0 flex-1">
-                  <b className="block text-[11px] text-slate-800">
-                    {name}
-                  </b>
-
-                  <span className="mt-1 block text-[9px] text-slate-400">
-                    {role}
-                  </span>
-                </span>
-
-                <span className="rounded-lg bg-slate-50 px-2 py-1 text-[8px] text-slate-500">
-                  {team}
-                </span>
-              </div>
-            ))}
+            <input
+              type="search"
+              value={search}
+              onChange={(event) => setSearch(event.target.value)}
+              placeholder="Search people, roles or departments..."
+              className="w-full rounded-xl border border-slate-200 bg-white py-3 pl-9 pr-3 text-[11px] outline-none transition focus:border-[#aebcff] focus:ring-2 focus:ring-[#526dff]/10"
+            />
           </div>
 
-          <p className="mt-5 text-[9px] text-slate-400">
-            Representative directory preview · illustrative records
-          </p>
+          {loading ? (
+            <div className="mt-5 space-y-3">
+              {[1, 2, 3, 4].map((item) => (
+                <div
+                  key={item}
+                  className="h-[66px] animate-pulse rounded-xl bg-slate-100"
+                />
+              ))}
+            </div>
+          ) : !error && filteredPeople.length > 0 ? (
+            <div className="mt-5 grid gap-3 sm:grid-cols-2">
+              {filteredPeople.map((person) => (
+                <div
+                  key={person.id}
+                  className="flex items-center gap-3 rounded-xl border border-slate-100 p-3 transition hover:border-[#d9defa] hover:bg-[#fafbff]"
+                >
+                  <span
+                    className="flex size-10 shrink-0 items-center justify-center rounded-full text-[10px] font-bold text-white"
+                    style={{
+                      background:
+                        avatarColors[person.id % avatarColors.length],
+                    }}
+                  >
+                    {getInitials(person.full_name)}
+                  </span>
+
+                  <span className="min-w-0 flex-1">
+                    <b className="block truncate text-[11px] text-slate-800">
+                      {person.full_name}
+                    </b>
+
+                    <span className="mt-1 block truncate text-[9px] text-slate-400">
+                      {person.role_name}
+                    </span>
+                  </span>
+
+                  <span className="max-w-[100px] truncate rounded-lg bg-slate-50 px-2 py-1 text-[8px] text-slate-500">
+                    {person.department_name ?? "Unassigned"}
+                  </span>
+                </div>
+              ))}
+            </div>
+          ) : !error ? (
+            <div className="py-12 text-center">
+              <Users
+                size={25}
+                className="mx-auto text-slate-300"
+              />
+
+              <p className="mt-3 text-[11px] font-semibold text-slate-600">
+                {search
+                  ? "No matching people found"
+                  : "No active people found"}
+              </p>
+
+              <p className="mt-1 text-[9px] text-slate-400">
+                {search
+                  ? "Try another name, role or department."
+                  : "Active organization members will appear here."}
+              </p>
+            </div>
+          ) : null}
+
+          {!loading && directory && !error && (
+            <p className="mt-5 text-[9px] text-slate-400">
+              Showing {filteredPeople.length} of {directory.total_people} active people.
+            </p>
+          )}
         </section>
 
-        {/* Department Overview */}
+        {/* Live Department Overview */}
         <section className="panel p-5 sm:p-6">
           <p className="eyebrow">DEPARTMENT OVERVIEW</p>
 
@@ -852,38 +1078,68 @@ export function OrganizationWorkspace() {
             Where expertise lives
           </h2>
 
-          <div className="mt-6 space-y-5">
-            {[
-              ["Engineering", 42, 148],
-              ["Operations", 28, 148],
-              ["People & Culture", 19, 148],
-              ["Finance", 16, 148],
-              ["Product", 14, 148],
-            ].map(([name, value, total]) => (
-              <div key={name}>
-                <div className="mb-2 flex justify-between text-[10px]">
-                  <b className="font-medium text-slate-700">{name}</b>
-
-                  <span className="font-mono text-slate-400">
-                    {value}
-                  </span>
+          {loading ? (
+            <div className="mt-6 space-y-5">
+              {[1, 2, 3, 4].map((item) => (
+                <div key={item} className="animate-pulse">
+                  <div className="mb-2 h-3 w-2/3 rounded bg-slate-100" />
+                  <div className="h-2 rounded bg-slate-100" />
                 </div>
+              ))}
+            </div>
+          ) : !error && directory ? (
+            <div className="mt-6 space-y-5">
+              {directory.departments.map((department) => {
+                const percentage =
+                  directory.total_people > 0
+                    ? (department.member_count /
+                        directory.total_people) *
+                      100
+                    : 0;
 
-                <div className="h-2 rounded-full bg-slate-100">
-                  <div
-                    className="h-full rounded-full bg-gradient-to-r from-[#526dff] to-[#35c9d5]"
-                    style={{
-                      width: `${(Number(value) / Number(total)) * 100}%`,
-                    }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
+                return (
+                  <div key={department.id}>
+                    <div className="mb-2 flex items-start justify-between gap-3 text-[10px]">
+                      <div className="min-w-0">
+                        <b className="block font-medium text-slate-700">
+                          {department.name}
+                        </b>
+
+                        {department.description && (
+                          <span className="mt-1 block text-[9px] text-slate-400">
+                            {department.description}
+                          </span>
+                        )}
+                      </div>
+
+                      <span className="shrink-0 font-mono text-slate-500">
+                        {department.member_count}
+                      </span>
+                    </div>
+
+                    <div className="h-2 overflow-hidden rounded-full bg-slate-100">
+                      <div
+                        className="h-full rounded-full bg-gradient-to-r from-[#526dff] to-[#35c9d5] transition-all duration-500"
+                        style={{
+                          width: `${percentage}%`,
+                        }}
+                      />
+                    </div>
+                  </div>
+                );
+              })}
+
+              {directory.departments.length === 0 && (
+                <p className="py-8 text-center text-[10px] text-slate-400">
+                  No departments have been created yet.
+                </p>
+              )}
+            </div>
+          ) : null}
 
           <Link
             href="/organization/network"
-            className="mt-7 flex items-center justify-between rounded-xl bg-[#f2f4ff] p-4 text-[10px] font-semibold text-[#526dff]"
+            className="mt-7 flex items-center justify-between rounded-xl bg-[#f2f4ff] p-4 text-[10px] font-semibold text-[#526dff] transition hover:bg-[#e9edff]"
           >
             Explore organizational network
             <ArrowRight size={14} />
@@ -894,28 +1150,128 @@ export function OrganizationWorkspace() {
   );
 }
 
+
 // =====================================================
 // Organizational Network Workspace
 // =====================================================
 
+
 export function NetworkWorkspace() {
+  const [directory, setDirectory] =
+    useState<OrganizationDirectoryData | null>(null);
+
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const controller = new AbortController();
+
+    async function loadOrganization() {
+      try {
+        setLoading(true);
+        setError(null);
+
+        const response = await fetch("/api/organization", {
+          method: "GET",
+          headers: {
+            Accept: "application/json",
+          },
+          cache: "no-store",
+          signal: controller.signal,
+        });
+
+        const data = await response.json();
+
+        if (!response.ok) {
+          throw new Error(
+            data?.detail || "Unable to load organizational structure."
+          );
+        }
+
+        setDirectory(data as OrganizationDirectoryData);
+      } catch (err) {
+        if (controller.signal.aborted) return;
+
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load organizational structure."
+        );
+      } finally {
+        if (!controller.signal.aborted) {
+          setLoading(false);
+        }
+      }
+    }
+
+    loadOrganization();
+
+    return () => controller.abort();
+  }, []);
+
+  const departmentPositions = useMemo(() => {
+    if (!directory) return [];
+
+    const departments = directory.departments;
+    const radiusX = 325;
+    const radiusY = 145;
+
+    return departments.map((department, index) => {
+      const angle =
+        -Math.PI / 2 +
+        (2 * Math.PI * index) /
+          Math.max(departments.length, 1);
+
+      return {
+        ...department,
+        x: 450 + radiusX * Math.cos(angle),
+        y: 200 + radiusY * Math.sin(angle),
+        color: [
+          "#6478ff",
+          "#35b9c5",
+          "#a88be8",
+          "#e3a363",
+          "#d987a6",
+          "#789c6a",
+          "#6f9bc7",
+          "#c58e9c",
+        ][index % 8],
+      };
+    });
+  }, [directory]);
+
   return (
     <>
       <Header
         eyebrow="SPATIAL ORGANIZATION MODEL"
         title="See how work connects."
-        description="Explore the relationships between teams, initiatives and decision paths. A spatial view of your organization, designed to make complexity legible."
-        action="Recenter graph"
-        onAction={() =>
-          toast("Graph centered", {
-            description: "The organizational map is in its default view.",
-          })
-        }
+        description="Explore your live organizational hierarchy, departments and team distribution."
       />
 
-      <div className="panel relative min-h-[540px] overflow-hidden bg-[#101827] p-5 text-white sm:p-7">
+      {error && (
+        <div className="panel mb-5 flex flex-wrap items-center justify-between gap-3 border border-rose-200 bg-rose-50 p-4">
+          <div>
+            <p className="text-[11px] font-semibold text-rose-700">
+              Unable to load organizational data
+            </p>
+
+            <p className="mt-1 text-[10px] text-rose-600">
+              {error}
+            </p>
+          </div>
+
+          <button
+            onClick={() => window.location.reload()}
+            className="rounded-lg border border-rose-200 bg-white px-3 py-2 text-[10px] font-semibold text-rose-700"
+          >
+            Retry
+          </button>
+        </div>
+      )}
+
+      <div className="panel relative overflow-hidden bg-[#101827] p-5 text-white sm:p-7">
         <div
-          className="absolute inset-0 opacity-40"
+          className="pointer-events-none absolute inset-0 opacity-40"
           style={{
             backgroundImage:
               "radial-gradient(rgba(133,157,207,.28) 1px,transparent 1px)",
@@ -928,355 +1284,488 @@ export function NetworkWorkspace() {
         <div className="relative z-10 flex flex-wrap items-start justify-between gap-3">
           <div>
             <p className="eyebrow !text-[#7d8eac]">
-              NETWORK TOPOLOGY · DEMO
+              LIVE ORGANIZATIONAL STRUCTURE
             </p>
 
             <h2 className="mt-1 text-lg font-semibold">
-              Organizational connection map
+              Department hierarchy
             </h2>
+
+            <p className="mt-1 text-[10px] text-slate-400">
+              Live department membership from the NexusOS directory.
+            </p>
           </div>
 
           <div className="flex gap-2">
             <span className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-[9px] text-slate-300">
-              148 people
+              {loading ? "—" : directory?.total_people ?? 0} active people
             </span>
 
             <span className="rounded-lg border border-white/10 bg-white/5 px-3 py-2 text-[9px] text-slate-300">
-              8 departments
+              {loading ? "—" : directory?.total_departments ?? 0} departments
             </span>
           </div>
         </div>
 
-        <div className="relative mx-auto mt-8 h-[400px] max-w-[900px]">
-          <svg
-            viewBox="0 0 900 400"
-            className="absolute inset-0 h-full w-full"
-          >
-            <g
-              fill="none"
-              stroke="#6d82bb"
-              strokeOpacity=".42"
-              strokeWidth="1.4"
-            >
-              <path d="M450 190 L180 75 M450 190 L720 75 M450 190 L170 300 M450 190 L730 300 M450 190 L450 48 M180 75 L90 190 M180 75 L290 190 M720 75 L610 190 M720 75 L810 190 M170 300 L310 300 M730 300 L590 300 M450 48 L450 110" />
-            </g>
+        {loading ? (
+          <div className="relative z-10 mt-8 flex min-h-[400px] items-center justify-center">
+            <div className="text-center">
+              <div className="mx-auto size-10 animate-spin rounded-full border-2 border-white/10 border-t-[#7d8eff]" />
 
-            <g fill="#35c9d5" fillOpacity=".6">
-              <circle cx="180" cy="75" r="3" />
-              <circle cx="720" cy="75" r="3" />
-              <circle cx="170" cy="300" r="3" />
-              <circle cx="730" cy="300" r="3" />
-            </g>
-          </svg>
-
-          {[
-            {
-              x: 50,
-              y: 40,
-              n: "Engineering",
-              s: "42 members",
-              c: "#6478ff",
-            },
-            {
-              x: 590,
-              y: 40,
-              n: "Operations",
-              s: "28 members",
-              c: "#35b9c5",
-            },
-            {
-              x: 50,
-              y: 265,
-              n: "People & Culture",
-              s: "19 members",
-              c: "#a88be8",
-            },
-            {
-              x: 600,
-              y: 265,
-              n: "Finance",
-              s: "16 members",
-              c: "#e3a363",
-            },
-            {
-              x: 370,
-              y: 0,
-              n: "Product",
-              s: "14 members",
-              c: "#d987a6",
-            },
-          ].map((point) => (
-            <div
-              key={point.n}
-              className="absolute z-10 w-[150px] rounded-xl border border-white/10 bg-[#1b2940]/95 p-3 shadow-xl transition duration-300 hover:-translate-y-1 hover:border-white/30"
-              style={{
-                left: `${point.x / 9}%`,
-                top: `${point.y / 4}%`,
-              }}
-            >
-              <span
-                className="mb-2 block size-2 rounded-full"
-                style={{
-                  background: point.c,
-                  boxShadow: `0 0 14px ${point.c}`,
-                }}
-              />
-
-              <b className="block text-[10px]">{point.n}</b>
-
-              <span className="mt-1 block text-[9px] text-slate-400">
-                {point.s}
-              </span>
+              <p className="mt-4 text-[10px] text-slate-400">
+                Loading organizational structure...
+              </p>
             </div>
-          ))}
-
-          {/* Central Organization Node */}
-          <div className="absolute left-1/2 top-[47%] z-20 flex size-28 -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full border border-[#8ba0ff]/50 bg-[#293d68]/90 text-center shadow-[0_0_70px_rgba(82,109,255,.3)] [transform-style:preserve-3d] transition hover:scale-105">
-            <span className="text-[9px] font-bold uppercase tracking-[.15em] text-[#a9b9ff]">
-              NexusOS
-            </span>
-
-            <span className="mt-1 text-[18px] font-semibold">148</span>
-
-            <span className="text-[8px] text-slate-400">
-              people connected
-            </span>
           </div>
-        </div>
+        ) : !error && directory ? (
+          <>
+            <div className="relative z-10 mt-8 overflow-x-auto">
+              <div className="relative mx-auto h-[420px] min-w-[600px] max-w-[900px]">
+                <svg
+                  viewBox="0 0 900 400"
+                  className="pointer-events-none absolute inset-0 h-full w-full"
+                  preserveAspectRatio="xMidYMid meet"
+                >
+                  <defs>
+                    <radialGradient id="networkGlow">
+                      <stop offset="0%" stopColor="#8297ff" stopOpacity=".8" />
+                      <stop offset="100%" stopColor="#8297ff" stopOpacity="0" />
+                    </radialGradient>
+                  </defs>
 
-        <div className="relative z-10 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
+                  <circle
+                    cx="450"
+                    cy="200"
+                    r="95"
+                    fill="url(#networkGlow)"
+                    opacity=".2"
+                  />
+
+                  <g
+                    fill="none"
+                    stroke="#8297ff"
+                    strokeOpacity=".48"
+                    strokeWidth="1.5"
+                    strokeDasharray="5 5"
+                  >
+                    {departmentPositions.map((point) => (
+                      <line
+                        key={point.id}
+                        x1="450"
+                        y1="200"
+                        x2={point.x}
+                        y2={point.y}
+                      />
+                    ))}
+                  </g>
+
+                  <g fill="#35c9d5">
+                    {departmentPositions.map((point) => (
+                      <circle
+                        key={point.id}
+                        cx={point.x}
+                        cy={point.y}
+                        r="4"
+                        opacity=".9"
+                      />
+                    ))}
+                  </g>
+                </svg>
+
+                {/* Live department nodes */}
+                {departmentPositions.map((point) => (
+                  <div
+                    key={point.id}
+                    className="absolute z-10 w-[150px] -translate-x-1/2 -translate-y-1/2 rounded-xl border border-white/10 bg-[#1b2940]/95 p-3 shadow-xl transition duration-300 hover:-translate-y-[55%] hover:border-white/30"
+                    style={{
+                      left: `${(point.x / 900) * 100}%`,
+                      top: `${(point.y / 400) * 100}%`,
+                    }}
+                  >
+                    <span
+                      className="mb-2 block size-2 rounded-full"
+                      style={{
+                        background: point.color,
+                        boxShadow: `0 0 14px ${point.color}`,
+                      }}
+                    />
+
+                    <b className="block truncate text-[10px]">
+                      {point.name}
+                    </b>
+
+                    <span className="mt-1 block text-[9px] text-slate-400">
+                      {point.member_count} active{" "}
+                      {point.member_count === 1 ? "member" : "members"}
+                    </span>
+
+                    <div className="mt-2 h-1 overflow-hidden rounded-full bg-white/10">
+                      <div
+                        className="h-full rounded-full"
+                        style={{
+                          width: `${
+                            directory.total_people > 0
+                              ? (point.member_count /
+                                  directory.total_people) *
+                                100
+                              : 0
+                          }%`,
+                          background: point.color,
+                        }}
+                      />
+                    </div>
+                  </div>
+                ))}
+
+                {/* Central organization node */}
+                <div className="absolute left-1/2 top-1/2 z-20 flex size-28 -translate-x-1/2 -translate-y-1/2 flex-col items-center justify-center rounded-full border border-[#8ba0ff]/50 bg-[#293d68]/95 text-center shadow-[0_0_70px_rgba(82,109,255,.3)] transition hover:scale-105">
+                  <span className="text-[9px] font-bold uppercase tracking-[.15em] text-[#a9b9ff]">
+                    NexusOS
+                  </span>
+
+                  <span className="mt-1 text-[22px] font-semibold">
+                    {directory.total_people}
+                  </span>
+
+                  <span className="text-[8px] text-slate-400">
+                    active people
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {directory.departments.length === 0 && (
+              <div className="relative z-10 py-6 text-center text-[10px] text-slate-400">
+                No departments have been created yet.
+              </div>
+            )}
+
+            <div className="relative z-10 mt-4 grid gap-3 border-t border-white/10 pt-5 sm:grid-cols-2 lg:grid-cols-3">
+              {departmentPositions.map((department) => (
+                <div
+                  key={department.id}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-white/10 bg-white/[0.03] p-3"
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span
+                      className="size-2 shrink-0 rounded-full"
+                      style={{ background: department.color }}
+                    />
+
+                    <span className="truncate text-[10px] text-slate-300">
+                      {department.name}
+                    </span>
+                  </div>
+
+                  <span className="shrink-0 font-mono text-[10px] text-white">
+                    {department.member_count}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </>
+        ) : null}
+
+        <div className="relative z-10 mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-white/10 pt-4">
           <span className="text-[9px] text-slate-500">
-            Illustrative topology · connections are not live
+            Live department hierarchy · connections represent organizational membership only
           </span>
 
-          <div className="flex gap-4 text-[9px] text-slate-400">
-            <span className="flex items-center gap-1.5">
-              <i className="size-2 rounded-full bg-[#6478ff]" />
-              Teams
-            </span>
-
-            <span className="flex items-center gap-1.5">
-              <i className="size-2 rounded-full bg-[#35b9c5]" />
-              Workflows
-            </span>
-          </div>
+          <span className="flex items-center gap-2 text-[9px] text-slate-400">
+            <i className="size-2 rounded-full bg-emerald-400" />
+            Database synchronized
+          </span>
         </div>
       </div>
     </>
   );
 }
+
 
 // =====================================================
 // Organizational Intelligence Workspace
 // =====================================================
 
+
 export function IntelligenceWorkspace() {
+  const { analytics, loading, error, refresh } =
+    useDashboardAnalyticsContext();
+
+  const signals = [];
+
+  if (analytics) {
+    if (analytics.tasks.overdue > 0) {
+      signals.push({
+        title: "Overdue work requires attention",
+        body: `${analytics.tasks.overdue} task(s) are currently overdue. Review their owners, blockers and revised deadlines.`,
+        tag: "Delivery risk",
+        tone: "rose",
+        href: "/tasks",
+      });
+    }
+
+    if (analytics.approvals.pending_reviews > 0) {
+      signals.push({
+        title: "Reviews are awaiting decisions",
+        body: `${analytics.approvals.pending_reviews} task submission(s) are awaiting review. Review the queue to prevent unnecessary delays.`,
+        tag: "Review queue",
+        tone: "amber",
+        href: "/approvals",
+      });
+    }
+
+    if (
+      analytics.tasks.total > 0 &&
+      analytics.tasks.completion_rate < 50
+    ) {
+      signals.push({
+        title: "Task completion needs attention",
+        body: `The current task completion rate is ${analytics.tasks.completion_rate}%. Review open assignments and identify blockers.`,
+        tag: "Task performance",
+        tone: "blue",
+        href: "/tasks",
+      });
+    }
+
+    if (analytics.projects.active === 0 && analytics.projects.total > 0) {
+      signals.push({
+        title: "No projects are currently active",
+        body: `${analytics.projects.total} project(s) exist in your visible portfolio, but none currently have active status.`,
+        tag: "Project portfolio",
+        tone: "blue",
+        href: "/projects",
+      });
+    }
+
+    if (signals.length === 0) {
+      signals.push({
+        title: "No immediate operational risks detected",
+        body: "The available analytics do not currently identify overdue tasks, pending reviews or a low task completion rate.",
+        tag: "Operational status",
+        tone: "green",
+        href: "/tasks",
+      });
+    }
+  }
+
+  const metrics = [
+    {
+      label: "OVERDUE TASKS",
+      value: analytics?.tasks.overdue,
+      description: "Tasks past their due date",
+      icon: Clock3,
+      color: "text-rose-500",
+    },
+    {
+      label: "TASK COMPLETION",
+      value: analytics?.tasks.completion_rate,
+      suffix: "%",
+      description: "Current completion rate",
+      icon: Activity,
+      color: "text-emerald-600",
+    },
+    {
+      label: "ACTIVE PROJECTS",
+      value: analytics?.projects.active,
+      description: "Projects currently active",
+      icon: Target,
+      color: "text-blue-600",
+    },
+    {
+      label: "PENDING REVIEWS",
+      value: analytics?.approvals.pending_reviews,
+      description: "Submissions awaiting review",
+      icon: Users,
+      color: "text-amber-600",
+    },
+  ];
+
   return (
     <>
       <Header
         eyebrow="ORGANIZATIONAL INTELLIGENCE"
         title="Find the signal in the system."
-        description="A decision-support layer for understanding delivery health, capacity pressure and the connections between work. Insights below are illustrative, not generated from live organizational data."
+        description="Evidence-based operational insights generated from your organization's live project and task analytics."
         action="Generate report"
       />
 
-      {/* Intelligence Metrics */}
-      <div className="grid gap-4 md:grid-cols-3">
-        <div className="panel p-5">
-          <div className="flex justify-between">
-            <span className="eyebrow">PORTFOLIO HEALTH</span>
-            <Activity className="text-[#526dff]" size={17} />
-          </div>
-
-          <p className="number mt-4 text-4xl font-semibold">86.4</p>
-
-          <p className="mt-1 text-[10px] text-slate-400">
-            Illustrative composite index
-          </p>
-
-          <div className="mt-4 h-1.5 rounded-full bg-slate-100">
-            <div className="h-full w-[86.4%] rounded-full bg-gradient-to-r from-[#526dff] to-[#35c9d5]" />
-          </div>
-        </div>
-
-        <div className="panel p-5">
-          <div className="flex justify-between">
-            <span className="eyebrow">CAPACITY UTILIZATION</span>
-            <Users className="text-violet-500" size={17} />
-          </div>
-
-          <p className="number mt-4 text-4xl font-semibold">
-            78<span className="text-xl text-slate-400">%</span>
-          </p>
-
-          <p className="mt-1 text-[10px] text-slate-400">
-            Sample allocation across teams
-          </p>
-
-          <div className="mt-4 h-1.5 rounded-full bg-slate-100">
-            <div className="h-full w-[78%] rounded-full bg-violet-400" />
-          </div>
-        </div>
-
-        <div className="panel p-5">
-          <div className="flex justify-between">
-            <span className="eyebrow">DECISION LATENCY</span>
-            <Clock3 className="text-amber-500" size={17} />
-          </div>
-
-          <p className="number mt-4 text-4xl font-semibold">
-            2.4<span className="text-xl text-slate-400">d</span>
-          </p>
-
-          <p className="mt-1 text-[10px] text-slate-400">
-            Illustrative average turnaround
-          </p>
-
-          <div className="mt-4 flex gap-1">
-            {Array.from({ length: 12 }).map((_, index) => (
-              <span
-                key={index}
-                className={`h-1.5 flex-1 rounded-full ${
-                  index < 8 ? "bg-amber-400" : "bg-slate-100"
-                }`}
-              />
-            ))}
-          </div>
-        </div>
-      </div>
-
-      {/* Intelligence Insights */}
-      <div className="mt-5 grid gap-5 lg:grid-cols-[1.3fr_1fr]">
+      {error && !analytics ? (
         <section className="panel p-6">
-          <div className="flex items-center gap-2">
-            <Sparkles size={16} className="text-[#526dff]" />
-
-            <p className="eyebrow">EMERGING PATTERNS · DEMO</p>
-          </div>
-
-          <h2 className="mt-2 text-xl font-semibold tracking-tight">
-            Three signals worth exploring
+          <h2 className="text-sm font-semibold text-slate-800">
+            Unable to load organizational intelligence
           </h2>
+          <p className="mt-2 text-xs text-slate-500">{error}</p>
+          <button
+            onClick={refresh}
+            className="mt-4 rounded-lg bg-[#526dff] px-4 py-2 text-xs font-semibold text-white"
+          >
+            Retry analytics
+          </button>
+        </section>
+      ) : (
+        <>
+          {/* Live Intelligence Metrics */}
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            {metrics.map((metric) => {
+              const Icon = metric.icon;
 
-          <div className="mt-6 space-y-4">
-            {[
-              {
-                n: "01",
-                title: "Delivery pressure is concentrated",
-                body: "A small number of cross-functional initiatives account for most near-term deadline exposure.",
-                tag: "Delivery risk",
-                tone: "rose",
-              },
-              {
-                n: "02",
-                title: "Specialist capacity may be a bottleneck",
-                body: "Engineering and Operations appear in multiple high-priority workstreams.",
-                tag: "Capacity",
-                tone: "amber",
-              },
-              {
-                n: "03",
-                title: "Decision turnaround is an opportunity",
-                body: "A clearer approval owner and review cadence could reduce waiting between milestones.",
-                tag: "Decision flow",
-                tone: "blue",
-              },
-            ].map((item) => (
-              <div
-                key={item.n}
-                className="flex gap-4 rounded-xl border border-slate-100 p-4"
-              >
-                <span className="font-mono text-[11px] text-slate-300">
-                  {item.n}
-                </span>
+              return (
+                <section key={metric.label} className="panel p-5">
+                  <div className="flex items-center justify-between">
+                    <span className="eyebrow">{metric.label}</span>
+                    <Icon size={18} className={metric.color} />
+                  </div>
 
-                <div className="flex-1">
-                  <h3 className="text-[12px] font-semibold">
-                    {item.title}
-                  </h3>
-
-                  <p className="mt-1 text-[10px] leading-5 text-slate-500">
-                    {item.body}
+                  <p className="number mt-4 text-4xl font-semibold">
+                    {loading && !analytics
+                      ? "—"
+                      : `${metric.value ?? 0}${metric.suffix ?? ""}`}
                   </p>
 
-                  <span
-                    className={`mt-3 inline-block rounded-full px-2 py-1 text-[8px] font-bold ${
-                      item.tone === "rose"
-                        ? "bg-rose-50 text-rose-600"
-                        : item.tone === "amber"
-                          ? "bg-amber-50 text-amber-700"
-                          : "bg-blue-50 text-blue-700"
-                    }`}
-                  >
-                    {item.tag}
-                  </span>
-                </div>
-              </div>
-            ))}
+                  <p className="mt-1 text-[10px] text-slate-400">
+                    {metric.description}
+                  </p>
+                </section>
+              );
+            })}
           </div>
-        </section>
 
-        {/* Operational Recommendations */}
-        <section className="panel p-6">
-          <p className="eyebrow">OPERATIONAL LENS</p>
+          {/* Operational Signals */}
+          <div className="mt-5 grid gap-5 lg:grid-cols-[1.3fr_1fr]">
+            <section className="panel p-6">
+              <div className="flex items-center gap-2">
+                <Sparkles size={16} className="text-[#526dff]" />
+                <p className="eyebrow">LIVE OPERATIONAL SIGNALS</p>
+              </div>
 
-          <h2 className="mt-2 text-base font-semibold">
-            Where to focus next
-          </h2>
+              <h2 className="mt-2 text-xl font-semibold tracking-tight">
+                Signals worth exploring
+              </h2>
 
-          <div className="mt-6 space-y-5">
-            {[
-              [
-                "Protect delivery commitments",
-                "Review the Digital Transformation milestone and rebalance specialist capacity",
-                "High",
-              ],
-              [
-                "Shorten approval loops",
-                "Clarify decision ownership for architecture and resource requests",
-                "High",
-              ],
-              [
-                "Connect expertise",
-                "Map Finance and Engineering dependencies before the next reporting release",
-                "Medium",
-              ],
-            ].map(([title, description, priority]) => (
-              <div
-                key={title}
-                className="border-l-2 border-[#526dff] pl-4"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <b className="text-[11px]">{title}</b>
-
-                  <span className="text-[8px] font-bold uppercase text-amber-600">
-                    {priority}
-                  </span>
-                </div>
-
-                <p className="mt-1 text-[10px] leading-5 text-slate-500">
-                  {description}
+              {loading && !analytics ? (
+                <p className="mt-6 text-xs text-slate-400">
+                  Loading operational analytics...
                 </p>
-              </div>
-            ))}
-          </div>
+              ) : (
+                <div className="mt-6 space-y-4">
+                  {signals.map((signal, index) => (
+                    <div
+                      key={signal.title}
+                      className="flex gap-4 rounded-xl border border-slate-100 p-4"
+                    >
+                      <span className="font-mono text-[11px] text-slate-300">
+                        {String(index + 1).padStart(2, "0")}
+                      </span>
 
-          <div className="mt-7 rounded-xl bg-[#f4f6ff] p-4">
-            <p className="text-[10px] font-semibold text-[#526dff]">
-              Interpretation note
-            </p>
+                      <div className="min-w-0 flex-1">
+                        <h3 className="text-[12px] font-semibold">
+                          {signal.title}
+                        </h3>
 
-            <p className="mt-1 text-[9px] leading-5 text-slate-500">
-              These are sample insights for interface demonstration. A
-              production intelligence layer requires validated event data
-              and transparent scoring logic.
-            </p>
+                        <p className="mt-1 text-[10px] leading-5 text-slate-500">
+                          {signal.body}
+                        </p>
+
+                        <span
+                          className={`mt-3 inline-block rounded-full px-2 py-1 text-[8px] font-bold ${
+                            signal.tone === "rose"
+                              ? "bg-rose-50 text-rose-600"
+                              : signal.tone === "amber"
+                                ? "bg-amber-50 text-amber-700"
+                                : signal.tone === "green"
+                                  ? "bg-emerald-50 text-emerald-700"
+                                  : "bg-blue-50 text-blue-700"
+                          }`}
+                        >
+                          {signal.tag}
+                        </span>
+
+                        <div className="mt-3">
+                          <Link
+                            href={signal.href}
+                            className="inline-flex items-center gap-1 text-[10px] font-semibold text-[#526dff]"
+                          >
+                            Investigate
+                            <ArrowRight size={12} />
+                          </Link>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+            {/* Operational Summary */}
+            <section className="panel p-6">
+              <p className="eyebrow">OPERATIONAL OVERVIEW</p>
+
+              <h2 className="mt-2 text-base font-semibold">
+                Current workload position
+              </h2>
+
+              {loading && !analytics ? (
+                <p className="mt-6 text-xs text-slate-400">
+                  Loading workload information...
+                </p>
+              ) : analytics ? (
+                <div className="mt-6 space-y-5">
+                  {[
+                    {
+                      label: "Total tasks",
+                      value: analytics.tasks.total,
+                    },
+                    {
+                      label: "Open tasks",
+                      value: analytics.tasks.open,
+                    },
+                    {
+                      label: "In progress",
+                      value: analytics.tasks.in_progress,
+                    },
+                    {
+                      label: "In review",
+                      value: analytics.tasks.in_review,
+                    },
+                    {
+                      label: "Completed",
+                      value: analytics.tasks.completed,
+                    },
+                  ].map((item) => (
+                    <div
+                      key={item.label}
+                      className="flex items-center justify-between border-b border-slate-100 pb-3 last:border-0"
+                    >
+                      <span className="text-[11px] text-slate-500">
+                        {item.label}
+                      </span>
+                      <span className="number text-sm font-semibold text-slate-800">
+                        {item.value}
+                      </span>
+                    </div>
+                  ))}
+
+                  <div className="rounded-xl bg-[#f4f6ff] p-4">
+                    <p className="text-[10px] font-semibold text-[#526dff]">
+                      Data interpretation
+                    </p>
+                    <p className="mt-1 text-[9px] leading-5 text-slate-500">
+                      Insights are generated using current analytics
+                      counts and predefined operational rules. They
+                      are not AI predictions or historical trend
+                      analysis.
+                    </p>
+                  </div>
+                </div>
+              ) : null}
+            </section>
           </div>
-        </section>
-      </div>
+        </>
+      )}
     </>
   );
 }
+
 
 // =====================================================
 // Activity Workspace
