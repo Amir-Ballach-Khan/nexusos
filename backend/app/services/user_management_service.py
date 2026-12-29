@@ -357,20 +357,22 @@ def update_user_status(
 
 
         # Protect the last active administrator.
-    if not is_active and user.role.name == "Admin":
-        other_active_admins = _active_admin_count(db, user.id)
+        # Prevent an administrator from deactivating their own account.
+    if not is_active:
+        # Protect the last active administrator.
+        if user.role.name == "Admin":
+            other_active_admins = _active_admin_count(db, user.id)
 
-        if other_active_admins == 0:
+            if other_active_admins == 0:
+                raise UserManagementValidationError(
+                    "The last active Admin cannot be deactivated."
+                )
+
+        # Prevent self-deactivation when another Admin is available.
+        if user.id == current_user.id:
             raise UserManagementValidationError(
-                "The last active Admin cannot be deactivated."
+                "You cannot deactivate your own account."
             )
-
-    # Prevent an administrator from deactivating their own account
-    # when another active administrator is available.
-    if not is_active and user.id == current_user.id:
-        raise UserManagementValidationError(
-            "You cannot deactivate your own account."
-        )
 
 
     previous_status = user.is_active
