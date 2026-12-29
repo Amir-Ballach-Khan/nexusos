@@ -70,6 +70,27 @@ def provider_status() -> dict[str, Any]:
         ).rstrip("/"),
     }
 
+def _compact_authorized_context(
+    source: dict[str, Any],
+) -> dict[str, Any]:
+    """Keep only approved intelligence fields in AI context."""
+
+    allowed_sections = {
+        "generated_at",
+        "scope",
+        "data_quality",
+        "project_risk_radar",
+        "workforce_intelligence",
+        "bottleneck_detection",
+        "forecasting_engine",
+        "what_if_simulator",
+    }
+
+    return {
+        key: value
+        for key, value in source.items()
+        if key in allowed_sections
+    }
 
 def _detect_intent(question: str) -> str:
     """Route common question types deterministically."""
