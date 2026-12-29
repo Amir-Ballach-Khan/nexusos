@@ -383,6 +383,19 @@ def test_admin_cannot_deactivate_own_account(
 ):
     grant_admin_permissions(db_session, admin_user)
 
+    # Create another active Admin so the current Admin
+    # is not the last active administrator.
+    second_admin = User(
+        full_name="Second Test Admin",
+        email="second.admin@example.com",
+        hashed_password=admin_user.hashed_password,
+        is_active=True,
+        role_id=admin_user.role_id,
+    )
+
+    db_session.add(second_admin)
+    db_session.flush()
+
     response = admin_client.patch(
         f"/api/v1/admin/users/{admin_user.id}/status",
         json={"is_active": False},
