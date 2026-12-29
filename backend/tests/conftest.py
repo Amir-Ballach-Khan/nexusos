@@ -85,7 +85,27 @@ def db_session():
     session = TestingSessionLocal(bind=connection)
 
     try:
+        # Ensure baseline roles exist for every test.
+        get_or_create_role(
+            session,
+            "Admin",
+            "System administrator",
+        )
+        get_or_create_role(
+            session,
+            "Manager",
+            "Project manager",
+        )
+        get_or_create_role(
+            session,
+            "Employee",
+            "Standard employee role",
+        )
+
+        session.flush()
+
         yield session
+
     finally:
         session.close()
         transaction.rollback()
