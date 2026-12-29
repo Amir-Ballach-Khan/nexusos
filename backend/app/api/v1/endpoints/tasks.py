@@ -18,6 +18,7 @@ from app.schemas.task import (
     TaskApprovalDecision,
     TaskApprovalResponse,
     TaskSubmissionDetailResponse,
+    TaskAssigneeDetailResponse,
 )
 
 from app.services.task_service import (
@@ -33,6 +34,7 @@ from app.services.task_service import (
     get_my_task_assignment,
     get_task_history,
     remove_task_assignee,
+    get_task_assignees,
 )
 
 from app.services.task_submission_service import (
@@ -307,6 +309,27 @@ def update_existing_task(
 # --------------------------------------------------
 # TASK ASSIGNMENT ENDPOINTS
 # --------------------------------------------------
+@router.get(
+    "/{task_id}/assignments",
+    response_model=list[TaskAssigneeDetailResponse],
+)
+def list_task_assignments(
+    task_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    try:
+        return get_task_assignees(
+            db=db,
+            task_id=task_id,
+            current_user=current_user,
+        )
+    except (
+        TaskNotFoundError,
+        TaskPermissionError,
+        TaskValidationError,
+    ) as exc:
+        handle_task_exception(exc)
 
 @router.post(
     "/{task_id}/assign",

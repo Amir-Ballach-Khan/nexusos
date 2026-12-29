@@ -100,6 +100,21 @@ class TaskAssigneeResponse(BaseModel):
 
     model_config = ConfigDict(from_attributes=True)
 
+class TaskAssigneeDetailResponse(BaseModel):
+    id: int
+    task_id: int
+    user_id: int
+    employee_name: str
+    employee_email: str
+    status: Literal[
+        "assigned",
+        "in_progress",
+        "completed",
+        "removed",
+    ]
+    progress: int = Field(ge=0, le=100)
+    assigned_at: datetime
+    ended_at: datetime | None
 
 class TaskProgressUpdate(BaseModel):
     progress: int = Field(ge=0, le=100)

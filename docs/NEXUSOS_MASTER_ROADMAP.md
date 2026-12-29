@@ -1031,3 +1031,104 @@ These are the six agreed signature intelligence capabilities. Preserve these nam
 
 **Build the operational foundation first. Build intelligence on top of trustworthy data. Make every prediction explainable. Keep people in control.**
 
+
+
+
+
+NexusOS – Updated Development Roadmap
+Phase 1: Task Management
+Completed
+- Task dependency management.
+- Task due dates and overdue detection.
+- Deadline notifications.
+- Task assignment and reassignment.
+- Task activity timeline.
+- Backend regression and frontend build verification.
+Phase 2: Support Requests
+Implementation complete – verification pending
+- SR-01: API integration and proxy routes.
+- SR-02: Live Support Requests dashboard.
+- SR-03: Support Request creation form.
+- Task, project and department selection.
+- Source department exclusion.
+- Backend validation and error handling.
+Pending:
+- Successful request creation.
+- Target Manager notification verification.
+- Audit-log verification.
+- End-to-end cross-department workflow testing.
+Phase 3: Admin User & Access Management
+Next priority
+Develop an Admin-only user management interface.
+
+3.1 User Management
+- Create new users.
+- Edit user profiles.
+- Activate/deactivate accounts.
+- View and search users.
+- Reset or manage account credentials.
+3.2 Role Management
+- Assign Admin, Manager and Employee roles.
+- Define role responsibilities.
+- Enforce role-based access control.
+3.3 Department Management
+- Assign users to departments.
+- Assign department Managers.
+- Manage department membership.
+- Prevent invalid department assignments.
+3.4 Permissions Management
+- Configure permissions by role.
+- Control access to modules and operations.
+- Enforce permissions at both frontend and backend.
+- Maintain an audit trail of administrative changes.
+3.5 Security
+- Restrict user administration to Admins.
+- Validate authorization server-side.
+- Protect privileged operations.
+- Record user and permission changes.
+Phase 4: Organization Management
+- Organization hierarchy.
+- Department directory.
+- Department leadership.
+- Employee reporting structure.
+- Organization network visualization.
+- Department-level access and ownership.
+Phase 5: Complete Support Requests Verification
+After Admin User Management and department configuration:
+- Create active Managers for target departments.
+- Test Engineering-to-Finance support requests.
+- Verify request creation and status.
+- Verify Manager notifications.
+- Verify review and allocation workflows.
+- Verify audit logs.
+- Test permission boundaries.
+Phase 6: Organization-wide Activity & Audit
+- Central activity timeline.
+- User activity tracking.
+- Administrative action history.
+- Department-level activity.
+- Advanced filtering and search.
+- Audit reporting.
+Phase 7: Analytics Foundation
+- Organization dashboard.
+- Task performance analytics.
+- Department performance.
+- Project progress metrics.
+- Employee workload analytics.
+- Support request analytics.
+Phase 8: NexusOS Intelligence
+- AI-powered operational insights.
+- Workload forecasting.
+- Deadline risk detection.
+- Bottleneck identification.
+- Intelligent recommendations.
+- Predictive performance analytics.
+Phase 9: Production Readiness
+- Security assessment.
+- Performance optimization.
+- Database optimization.
+- Automated testing.
+- Backup and recovery.
+- Deployment architecture.
+- Monitoring and logging.
+- Documentation.

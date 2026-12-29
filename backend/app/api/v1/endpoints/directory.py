@@ -1,6 +1,6 @@
 
 from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.core.dependencies import get_current_user
@@ -28,6 +28,77 @@ def list_departments(
         }
         for department in departments
     ]
+
+
+@router.get("/organization")
+def get_organization_directory(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    """
+    Return the authenticated user's organization directory.
+
+    Includes active users and all departments, including departments
+    that currently have no active members.
+    """
+
+    people = db.scalars(
+        select(User)
+        .options(
+            selectinload(User.role),
+            selectinload(User.department),
+        )
+        .where(User.is_active.is_(True))
+        .order_by(User.full_name, User.id)
+    ).all()
+
+    department_member_counts = dict(
+        db.execute(
+            select(
+                User.department_id,
+                func.count(User.id),
+            )
+            .where(
+                User.is_active.is_(True),
+                User.department_id.is_not(None),
+            )
+            .group_by(User.department_id)
+        ).all()
+    )
+
+    departments = db.scalars(
+        select(Department).order_by(Department.name)
+    ).all()
+
+    return {
+        "total_people": len(people),
+        "total_departments": len(departments),
+        "people": [
+            {
+                "id": person.id,
+                "full_name": person.full_name,
+                "role_name": person.role.name,
+                "department_id": person.department_id,
+                "department_name": (
+                    person.department.name
+                    if person.department
+                    else None
+                ),
+            }
+            for person in people
+        ],
+        "departments": [
+            {
+                "id": department.id,
+                "name": department.name,
+                "description": department.description,
+                "member_count": department_member_counts.get(
+                    department.id, 0
+                ),
+            }
+            for department in departments
+        ],
+    }
 
 
 @router.get("/users/project-managers")
@@ -67,14 +138,12 @@ def list_eligible_task_assignees(
     db: Session = Depends(get_db),
     current_user: User = Depends(get_current_user),
 ):
-    # Only Admins and Managers can retrieve eligible employees.
     if current_user.role.name not in ("Admin", "Manager"):
         raise HTTPException(
             status_code=403,
             detail="You are not authorized to view eligible employees.",
         )
 
-    # Retrieve the selected project.
     project = db.scalar(
         select(Project)
         .options(selectinload(Project.department))
@@ -87,7 +156,6 @@ def list_eligible_task_assignees(
             detail="Project not found.",
         )
 
-    # Managers can only access projects they manage.
     if (
         current_user.role.name == "Manager"
         and project.manager_id != current_user.id
@@ -109,7 +177,6 @@ def list_eligible_task_assignees(
             detail="This project does not have an assigned department.",
         )
 
-    # Return active Employees belonging to the project's department.
     employees = db.scalars(
         select(User)
         .join(User.role)

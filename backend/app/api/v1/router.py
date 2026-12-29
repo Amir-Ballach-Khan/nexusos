@@ -15,6 +15,9 @@ from app.api.v1.endpoints import department_work_request_listing
 from app.api.v1.endpoints import tasks
 from app.api.v1.endpoints import task_dependencies
 from app.api.v1.endpoints import notifications
+from app.api.v1.endpoints import admin
+from app.api.v1.endpoints import analytics
+from app.api.v1.endpoints import intelligence
 
 api_router = APIRouter()
 
@@ -53,3 +56,6 @@ api_router.include_router(
 api_router.include_router(tasks.router)
 api_router.include_router(task_dependencies.router)
 api_router.include_router(notifications.router)
+api_router.include_router(admin.router)
+api_router.include_router(analytics.router)
+api_router.include_router(intelligence.router)

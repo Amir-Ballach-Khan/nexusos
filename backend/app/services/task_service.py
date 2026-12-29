@@ -361,6 +361,42 @@ def update_task(
     db.refresh(task)
     return task
 
+def get_task_assignees(
+    db: Session,
+    task_id: int,
+    current_user: User,
+) -> list[dict]:
+    get_task(db, task_id, current_user)
+
+    if current_user.role.name not in ("Admin", "Manager"):
+        raise TaskPermissionError(
+            "Only Admins and Managers can view the task assignment roster."
+        )
+
+    rows = db.execute(
+        select(TaskAssignee, User)
+        .join(User, TaskAssignee.user_id == User.id)
+        .where(
+            TaskAssignee.task_id == task_id,
+            TaskAssignee.status != "removed",
+        )
+        .order_by(TaskAssignee.assigned_at, TaskAssignee.id)
+    ).all()
+
+    return [
+        {
+            "id": assignment.id,
+            "task_id": assignment.task_id,
+            "user_id": assignment.user_id,
+            "employee_name": employee.full_name,
+            "employee_email": employee.email,
+            "status": assignment.status,
+            "progress": assignment.progress,
+            "assigned_at": assignment.assigned_at,
+            "ended_at": assignment.ended_at,
+        }
+        for assignment, employee in rows
+    ]
 
 def assign_task_employees(
     db: Session,

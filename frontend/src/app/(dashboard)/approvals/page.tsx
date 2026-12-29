@@ -1,2 +1,5 @@
-import { ApprovalsWorkspace } from "@/components/workspace/workspace-pages";
-export default function ApprovalsPage(){return <ApprovalsWorkspace/>;}
+import { ApprovalsWorkspace } from "@/components/approvals/approvals-workspace";
+
+export default function ApprovalsPage() {
+  return <ApprovalsWorkspace />;
+}

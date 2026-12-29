@@ -7,7 +7,10 @@ from app.database import Base
 class Role(Base):
     __tablename__ = "roles"
 
-    id: Mapped[int] = mapped_column(primary_key=True, index=True)
+    id: Mapped[int] = mapped_column(
+        primary_key=True,
+        index=True,
+    )
 
     name: Mapped[str] = mapped_column(
         String(50),
@@ -20,4 +23,13 @@ class Role(Base):
         nullable=True,
     )
 
-    users = relationship("User", back_populates="role")
+    users = relationship(
+        "User",
+        back_populates="role",
+    )
+
+    role_permissions = relationship(
+        "RolePermission",
+        back_populates="role",
+        cascade="all, delete-orphan",
+    )
