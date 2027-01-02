@@ -19,6 +19,9 @@ database_url = URL.create(
     host=os.getenv("DB_HOST", "localhost"),
     port=int(os.getenv("DB_PORT", "5432")),
     database=os.getenv("DB_NAME"),
+    query={
+        "sslmode": os.getenv("DB_SSLMODE", "prefer"),
+    },
 )
 # this is the Alembic Config object, which provides
 # access to the values within the .ini file in use.

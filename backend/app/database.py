@@ -38,6 +38,9 @@ DATABASE_URL = URL.create(
     host=DB_HOST,
     port=int(DB_PORT),
     database=DB_NAME,
+    query={
+        "sslmode": os.getenv("DB_SSLMODE", "prefer"),
+    },
 )
 
 # Create database engine
